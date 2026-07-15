@@ -33,7 +33,36 @@ If Windows only has 1 desktop, the app will correctly show only 1 square.
 2. Double-click it.
 3. You should immediately see several small numbered squares appear in your system tray / notification area.
 4. Click them to switch.
-5. If some icons are hidden in the overflow area, right-click the taskbar → Taskbar settings → "Select which icons appear on the taskbar" and turn on DesktopSwitcher.
+5. **Pin the app to the tray** so the squares stay visible (see below).
+
+## Pin icons to the tray (always show)
+
+Windows may hide tray icons in the **overflow** area (the **^** chevron next to the clock). DesktopSwitcher creates one icon per desktop, so you want them pinned — otherwise they can disappear into the overflow and switching becomes awkward.
+
+You only need to do this once; Windows remembers the setting.
+
+### Windows 11
+
+1. Open **Settings** (Win + I).
+2. Go to **Personalization** → **Taskbar**.
+3. Scroll to **Other system tray icons** and open **Taskbar corner overflow** (wording may vary slightly by Windows version).
+4. Find **DesktopSwitcher** and turn it **On**.
+
+All numbered squares should now stay on the taskbar instead of hiding behind **^**.
+
+### Windows 10
+
+1. Right-click the **taskbar** → **Taskbar settings**.
+2. Under **Notification area**, click **Select which icons appear on the taskbar**.
+3. Find **DesktopSwitcher** and set the switch to **On**.
+
+**Optional shortcut (Windows 10):** Click **^** in the notification area, then drag the DesktopSwitcher icon(s) onto the visible part of the tray. If they still hide after a restart, use the settings steps above.
+
+### Still hidden?
+
+- Make sure DesktopSwitcher is running (you should see at least one square, or check Task Manager).
+- After adding or removing virtual desktops, the icon count changes — if a new icon appears in overflow, repeat the steps above.
+- On some PCs the setting is under **Settings** → **System** → **Notifications** → **Select which icons appear on the taskbar**.
 
 ## Building
 
@@ -86,7 +115,7 @@ When the log exceeds **2 MB**, it is rolled in place: oldest lines are discarded
 
 - Only one square appears? → You only have one virtual desktop. Create more with Win+Tab or Win+Ctrl+D, then right-click a tray square → Refresh.
 - Nothing appears / error on start? → Make sure the .NET 10 Windows Desktop Runtime is installed. Run as normal user.
-- Icons in the "hidden" overflow? → Customize notification area visibility in Windows settings.
+- Icons in the "hidden" overflow? → Pin DesktopSwitcher in taskbar settings (see **Pin icons to the tray** above).
 - App locks up / tray icons stop responding? → Check the log file (see above). Restart the app, reproduce once, then share the last lines of the log.
 
 ## Technical
