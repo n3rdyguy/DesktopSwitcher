@@ -1,0 +1,12 @@
+bin/
+obj/
+publish/
+*.user
+*.suo
+.vs/
+*.pdb
+*.exe
+*.dll
+*.7z
+.commandcode/
+!publish/*.exe  # keep the example published one if desired

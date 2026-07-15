@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AssemblyName>DesktopSwitcher</AssemblyName>
+    <Version>1.0.0</Version>
+    <Authors>DesktopSwitcher</Authors>
+
+    <!-- 
+      To produce a SINGLE .exe with everything inside (recommended for distribution):
+      dotnet publish -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true -p:IncludeNativeLibrariesForSelfExtract=true -o "C:\DesktopSwitcher"
+
+      This bundles the DLL + .NET runtime into one executable.
+      The resulting DesktopSwitcher.exe will be larger but has no external DLLs.
+    -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="app.manifest" />
+  </ItemGroup>
+
+  <!-- List every file produced in the output folder after a successful build. -->
+  <Target Name="ListBuildOutputs" AfterTargets="Build">
+    <ItemGroup>
+      <_BuiltFiles Include="$(TargetDir)**\*" />
+    </ItemGroup>
+    <Message Importance="high" Text="Build outputs ($(TargetDir)):" />
+    <Message Importance="high" Text="  %(_BuiltFiles.Identity)" />
+  </Target>
+
+</Project>
