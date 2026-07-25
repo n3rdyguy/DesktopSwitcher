@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DesktopSwitcher">
+  <rect width="64" height="64" rx="10" fill="#0f1117"/>
+  <!-- Matches CreateDesktopIcon colors: active #0078D7, inactive #464646 -->
+  <rect x="8" y="8" width="22" height="22" rx="5" fill="#0078D7" stroke="#64B4FF" stroke-width="1.5"/>
+  <text x="19" y="24" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700" fill="#fff">1</text>
+  <rect x="34" y="8" width="22" height="22" rx="5" fill="#464646" stroke="#6E6E6E" stroke-width="1.5"/>
+  <text x="45" y="24" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700" fill="#E6E6E6">2</text>
+  <rect x="8" y="34" width="22" height="22" rx="5" fill="#464646" stroke="#6E6E6E" stroke-width="1.5"/>
+  <text x="19" y="50" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700" fill="#E6E6E6">3</text>
+  <rect x="34" y="34" width="22" height="22" rx="5" fill="#464646" stroke="#6E6E6E" stroke-width="1.5"/>
+  <text x="45" y="50" text-anchor="middle" font-family="Segoe UI, system-ui, sans-serif" font-size="14" font-weight="700" fill="#E6E6E6">4</text>
+</svg>

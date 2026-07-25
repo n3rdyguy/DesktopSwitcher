@@ -7,6 +7,8 @@
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Tray-style brand mark (same art as docs favicon / logo) -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <AssemblyName>DesktopSwitcher</AssemblyName>
     <Version>1.1.0</Version>
     <Authors>DesktopSwitcher</Authors>

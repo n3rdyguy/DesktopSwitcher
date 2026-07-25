@@ -24,7 +24,12 @@
 
   <meta name="google-site-verification" content="_jCXF3wswLXQQu9sXYRKgVn8KLp9HRh4TKY1h8tJQf8" />
 
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231a1b26'/%3E%3Crect x='6' y='6' width='8' height='8' rx='1.5' fill='%237aa2f7'/%3E%3Crect x='18' y='6' width='8' height='8' rx='1.5' fill='%23565f89'/%3E%3Crect x='6' y='18' width='8' height='8' rx='1.5' fill='%23565f89'/%3E%3Crect x='18' y='18' width='8' height='8' rx='1.5' fill='%23565f89'/%3E%3C/svg%3E" />
+  <!-- Same visual identity as tray icons (Windows accent blue square) / ApplicationIcon -->
+  <link rel="icon" href="favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+  <meta property="og:image" content="https://n3rdyguy.github.io/DesktopSwitcher/logo-512.png" />
 
   <style>
     :root {
@@ -101,17 +106,10 @@
     .brand-icon {
       width: 28px;
       height: 28px;
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 2px;
+      border-radius: 6px;
+      display: block;
+      object-fit: contain;
     }
-
-    .brand-icon span {
-      border-radius: 3px;
-      background: #565f89;
-    }
-
-    .brand-icon span:first-child { background: var(--active); }
 
     .nav-links {
       display: flex;
@@ -390,9 +388,7 @@
   <header>
     <nav class="nav" aria-label="Primary">
       <a class="brand" href="./">
-        <span class="brand-icon" aria-hidden="true">
-          <span></span><span></span><span></span><span></span>
-        </span>
+        <img class="brand-icon" src="logo.svg" width="28" height="28" alt="" />
         DesktopSwitcher
       </a>
       <div class="nav-links">
@@ -519,3 +515,4 @@
   </main>
 </body>
 </html>
+
