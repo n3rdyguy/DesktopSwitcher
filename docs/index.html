@@ -1,0 +1,525 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DesktopSwitcher — Virtual desktop squares in the Windows tray</title>
+  <meta name="description" content="DesktopSwitcher puts clickable numbered squares in the Windows system tray so you can switch virtual desktops with one click. No keyboard shortcuts. Windows 10 &amp; 11." />
+  <meta name="keywords" content="Windows virtual desktop, system tray, desktop switcher, Windows 10, Windows 11, tray icons" />
+  <meta name="author" content="n3rdyguy" />
+  <meta name="robots" content="index, follow" />
+  <link rel="canonical" href="https://n3rdyguy.github.io/DesktopSwitcher/" />
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://n3rdyguy.github.io/DesktopSwitcher/" />
+  <meta property="og:title" content="DesktopSwitcher — Virtual desktop squares in the Windows tray" />
+  <meta property="og:description" content="Clickable numbered squares in the system tray for switching Windows virtual desktops. No hotkeys required." />
+  <meta property="og:site_name" content="DesktopSwitcher" />
+
+  <!-- Twitter -->
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="DesktopSwitcher — Virtual desktop squares in the Windows tray" />
+  <meta name="twitter:description" content="Clickable numbered squares in the system tray for switching Windows virtual desktops." />
+
+  <!--
+    Google Search Console: paste verification meta tag here if you use that method, e.g.
+    <meta name="google-site-verification" content="YOUR_TOKEN" />
+    Or place the downloaded google*.html file in this docs/ folder and commit it.
+  -->
+
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%231a1b26'/%3E%3Crect x='6' y='6' width='8' height='8' rx='1.5' fill='%237aa2f7'/%3E%3Crect x='18' y='6' width='8' height='8' rx='1.5' fill='%23565f89'/%3E%3Crect x='6' y='18' width='8' height='8' rx='1.5' fill='%23565f89'/%3E%3Crect x='18' y='18' width='8' height='8' rx='1.5' fill='%23565f89'/%3E%3C/svg%3E" />
+
+  <style>
+    :root {
+      --bg: #0f1117;
+      --bg-elevated: #161b22;
+      --bg-card: #1c2128;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --accent-soft: rgba(88, 166, 255, 0.15);
+      --active: #7aa2f7;
+      --green: #3fb950;
+      --radius: 12px;
+      --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+      --mono: "Cascadia Code", "Consolas", ui-monospace, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--font);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .wrap {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 0 1.25rem 4rem;
+    }
+
+    /* Header */
+    header {
+      padding: 1.25rem 0;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 2.5rem;
+      position: sticky;
+      top: 0;
+      background: rgba(15, 17, 23, 0.85);
+      backdrop-filter: blur(10px);
+      z-index: 10;
+    }
+
+    .nav {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 0 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.65rem;
+      font-weight: 600;
+      color: var(--text);
+      text-decoration: none;
+    }
+
+    .brand:hover { text-decoration: none; }
+
+    .brand-icon {
+      width: 28px;
+      height: 28px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 2px;
+    }
+
+    .brand-icon span {
+      border-radius: 3px;
+      background: #565f89;
+    }
+
+    .brand-icon span:first-child { background: var(--active); }
+
+    .nav-links {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+    }
+
+    .nav-links a {
+      color: var(--muted);
+      font-size: 0.9rem;
+      padding: 0.35rem 0.65rem;
+      border-radius: 6px;
+      text-decoration: none;
+    }
+
+    .nav-links a:hover {
+      color: var(--text);
+      background: var(--bg-elevated);
+      text-decoration: none;
+    }
+
+    /* Hero */
+    .hero {
+      padding: 1rem 0 2.5rem;
+      text-align: center;
+    }
+
+    .badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 0.3rem 0.7rem;
+      border-radius: 999px;
+      margin-bottom: 1.25rem;
+    }
+
+    h1 {
+      font-size: clamp(1.85rem, 5vw, 2.6rem);
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      margin-bottom: 1rem;
+    }
+
+    .lead {
+      font-size: 1.15rem;
+      color: var(--muted);
+      max-width: 36em;
+      margin: 0 auto 1.75rem;
+    }
+
+    .cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      justify-content: center;
+      margin-bottom: 2.5rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.7rem 1.2rem;
+      border-radius: 8px;
+      font-weight: 600;
+      font-size: 0.95rem;
+      text-decoration: none;
+      border: 1px solid transparent;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .btn:hover { text-decoration: none; }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #0d1117;
+    }
+
+    .btn-primary:hover { background: #79b8ff; color: #0d1117; }
+
+    .btn-ghost {
+      background: transparent;
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-ghost:hover {
+      background: var(--bg-elevated);
+      border-color: var(--muted);
+    }
+
+    /* Tray mock */
+    .tray-demo {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+    }
+
+    .tray-square {
+      width: 22px;
+      height: 22px;
+      border-radius: 4px;
+      background: #3d4455;
+      color: #c9d1d9;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: var(--mono);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    .tray-square.active {
+      background: var(--active);
+      color: #0d1117;
+      box-shadow: 0 0 0 2px rgba(122, 162, 247, 0.35);
+    }
+
+    .tray-label {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-left: 0.5rem;
+      padding-left: 0.65rem;
+      border-left: 1px solid var(--border);
+    }
+
+    /* Sections */
+    section {
+      margin-bottom: 3rem;
+    }
+
+    h2 {
+      font-size: 1.35rem;
+      font-weight: 650;
+      margin-bottom: 1rem;
+      letter-spacing: -0.01em;
+    }
+
+    h2 .num {
+      color: var(--muted);
+      font-weight: 500;
+      margin-right: 0.35rem;
+    }
+
+    .card-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 0.85rem;
+    }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.15rem 1.2rem;
+    }
+
+    .card h3 {
+      font-size: 1rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .card p {
+      font-size: 0.9rem;
+      color: var(--muted);
+    }
+
+    .steps {
+      list-style: none;
+      counter-reset: step;
+    }
+
+    .steps li {
+      counter-increment: step;
+      position: relative;
+      padding: 0.9rem 0 0.9rem 3rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .steps li:last-child { border-bottom: none; }
+
+    .steps li::before {
+      content: counter(step);
+      position: absolute;
+      left: 0;
+      top: 0.95rem;
+      width: 1.75rem;
+      height: 1.75rem;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.8rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .steps strong { color: var(--text); }
+
+    .note {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--accent);
+      border-radius: 0 var(--radius) var(--radius) 0;
+      padding: 0.9rem 1.1rem;
+      font-size: 0.9rem;
+      color: var(--muted);
+      margin-top: 1rem;
+    }
+
+    .note strong { color: var(--text); }
+
+    code, .mono {
+      font-family: var(--mono);
+      font-size: 0.88em;
+    }
+
+    code {
+      background: var(--bg-elevated);
+      padding: 0.12em 0.4em;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+
+    .req-list {
+      list-style: none;
+    }
+
+    .req-list li {
+      padding: 0.55rem 0;
+      padding-left: 1.5rem;
+      position: relative;
+      color: var(--muted);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .req-list li:last-child { border-bottom: none; }
+
+    .req-list li::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      top: 0.95rem;
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: var(--green);
+    }
+
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.5rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.85rem;
+      color: var(--muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem 1.5rem;
+      justify-content: space-between;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <nav class="nav" aria-label="Primary">
+      <a class="brand" href="./">
+        <span class="brand-icon" aria-hidden="true">
+          <span></span><span></span><span></span><span></span>
+        </span>
+        DesktopSwitcher
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#get-started">Get started</a>
+        <a href="#requirements">Requirements</a>
+        <a href="https://github.com/n3rdyguy/DesktopSwitcher">GitHub</a>
+      </div>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <div class="hero">
+      <span class="badge">Windows 10 &amp; 11</span>
+      <h1>Virtual desktops,<br />one click away</h1>
+      <p class="lead">
+        DesktopSwitcher shows <strong>clickable numbered squares</strong> in the Windows system tray.
+        Switch desktops instantly — no keyboard shortcuts, no overlays.
+      </p>
+      <div class="cta-row">
+        <a class="btn btn-primary" href="https://github.com/n3rdyguy/DesktopSwitcher/releases">
+          Download releases
+        </a>
+        <a class="btn btn-ghost" href="https://github.com/n3rdyguy/DesktopSwitcher">
+          View on GitHub
+        </a>
+      </div>
+      <div class="tray-demo" role="img" aria-label="Illustration of tray icons labeled 1 through 4, with desktop 1 active">
+        <span class="tray-square active">1</span>
+        <span class="tray-square">2</span>
+        <span class="tray-square">3</span>
+        <span class="tray-square">4</span>
+        <span class="tray-label">system tray</span>
+      </div>
+    </div>
+
+    <section id="features">
+      <h2><span class="num">01</span> Features</h2>
+      <div class="card-grid">
+        <article class="card">
+          <h3>Tray squares, not hotkeys</h3>
+          <p>One small numbered icon per virtual desktop. Click to switch — direct COM API, no simulated keys.</p>
+        </article>
+        <article class="card">
+          <h3>Live desktop sync</h3>
+          <p>Create, remove, or switch desktops in Task View and the tray updates automatically.</p>
+        </article>
+        <article class="card">
+          <h3>Current desktop highlighted</h3>
+          <p>The active desktop square is shown in blue so you always know where you are.</p>
+        </article>
+        <article class="card">
+          <h3>Order &amp; refresh controls</h3>
+          <p>Right-click any square to reverse tray order, refresh desktops, open logs, or exit.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="get-started">
+      <h2><span class="num">02</span> Get started</h2>
+      <ol class="steps">
+        <li>
+          <strong>Create more than one desktop</strong> first —
+          <code>Win + Tab</code> → New desktop, or <code>Win + Ctrl + D</code>.
+          If Windows only has one desktop, you will correctly see one square.
+        </li>
+        <li>
+          <strong>Run</strong> <code>DesktopSwitcher.exe</code> from a
+          <a href="https://github.com/n3rdyguy/DesktopSwitcher/releases">release</a>
+          or your local build.
+        </li>
+        <li>
+          <strong>Pin icons to the tray</strong> so they stay visible (not only behind the overflow chevron).
+          Windows 11: Settings → Personalization → Taskbar → taskbar corner overflow → turn <strong>DesktopSwitcher</strong> on.
+          Windows 10: Taskbar settings → Select which icons appear on the taskbar → On.
+        </li>
+        <li>
+          <strong>Click a square</strong> to jump to that desktop. Right-click for refresh, reverse order, logs, or exit.
+        </li>
+      </ol>
+      <p class="note">
+        <strong>Build it yourself:</strong>
+        <code>dotnet build -c Release</code>
+        (needs .NET 10 Desktop Runtime on the PC). Optional standalone publish:
+        <code>dotnet publish -c Release -r win-x64 -p:PublishSingleFile=true -p:SelfContained=true</code>
+      </p>
+    </section>
+
+    <section id="requirements">
+      <h2><span class="num">03</span> Requirements</h2>
+      <ul class="req-list">
+        <li>Windows 10 or Windows 11</li>
+        <li>
+          <a href="https://dotnet.microsoft.com/download/dotnet/10.0">.NET 10 Desktop Runtime</a>
+          (unless you use a self-contained build)
+        </li>
+        <li>Multiple virtual desktops created in Windows (Task View)</li>
+      </ul>
+    </section>
+
+    <section id="about">
+      <h2><span class="num">04</span> How it works</h2>
+      <p style="color: var(--muted); font-size: 0.95rem;">
+        DesktopSwitcher uses the real <code>IVirtualDesktopManagerInternal</code> COM interface
+        (the same approach used by other open-source virtual desktop tools). MIT licensed;
+        interoperability code adapted from public sources including MScholtes/VirtualDesktop.
+      </p>
+      <p style="color: var(--muted); font-size: 0.95rem; margin-top: 0.75rem;">
+        Full docs, troubleshooting, and logging details live in the
+        <a href="https://github.com/n3rdyguy/DesktopSwitcher#readme">README on GitHub</a>.
+      </p>
+    </section>
+
+    <footer>
+      <span>© DesktopSwitcher · MIT License</span>
+      <span>
+        <a href="https://github.com/n3rdyguy/DesktopSwitcher">Source</a>
+        ·
+        <a href="https://github.com/n3rdyguy/DesktopSwitcher/releases">Releases</a>
+        ·
+        <a href="https://github.com/n3rdyguy/DesktopSwitcher/issues">Issues</a>
+      </span>
+    </footer>
+  </main>
+</body>
+</html>

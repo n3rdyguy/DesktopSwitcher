@@ -1,0 +1,5 @@
+# https://n3rdyguy.github.io/DesktopSwitcher/
+User-agent: *
+Allow: /
+
+Sitemap: https://n3rdyguy.github.io/DesktopSwitcher/sitemap.xml

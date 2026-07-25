@@ -1,6 +1,10 @@
 # DesktopSwitcher
 
+[![Project site](https://img.shields.io/badge/site-n3rdyguy.github.io%2FDesktopSwitcher-58a6ff?style=flat-square)](https://n3rdyguy.github.io/DesktopSwitcher/)
+
 Small Windows app that shows **clickable numbered squares directly in the system tray** (notification area) for switching virtual desktops. No keyboard shortcuts are used.
+
+**Project page:** https://n3rdyguy.github.io/DesktopSwitcher/
 
 ## Features
 
