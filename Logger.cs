@@ -15,6 +15,7 @@ namespace DesktopSwitcher
         private static readonly object _lock = new object();
         private static readonly string _logDir;
         private static readonly string _logPath;
+        private static readonly int _pid = Process.GetCurrentProcess().Id;
         private static bool _initialized;
         private static int _writesSinceTrimCheck;
 
@@ -125,7 +126,8 @@ namespace DesktopSwitcher
         {
             if (!force && !Settings.LoggingEnabled) return;
 
-            string stamped = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " " + line;
+            // Include PID so concurrent instances (or pre-mutex leftovers) are distinguishable.
+            string stamped = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + " [pid=" + _pid + "] " + line;
             try
             {
                 File.AppendAllText(_logPath, stamped + Environment.NewLine, Encoding.UTF8);
