@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 using VirtualDesktop;
 
@@ -10,12 +12,41 @@ namespace DesktopSwitcher
 {
     internal static class Program
     {
+        // Keep a strong reference so the OS mutex is not released while the app runs.
+        private static Mutex? _singleInstanceMutex;
+
+        /// <summary>
+        /// Signaled by a new instance so the running instance can dispose tray icons and exit cleanly.
+        /// Manual-reset: new instance Sets, then Resets after the old process is gone.
+        /// </summary>
+        internal static EventWaitHandle? ShutdownRequestEvent;
+
+        private const string SingleInstanceMutexName = "Local\\DesktopSwitcher_SingleInstance_v1";
+        private const string ShutdownEventName = "Local\\DesktopSwitcher_ShutdownRequest_v1";
+
+        private const int GracefulExitWaitMs = 4000;
+        private const int KillWaitMs = 4000;
+
         [STAThread]
         static void Main()
         {
             Settings.Load();
             Logger.Init();
             Logger.Info("Main() entered");
+
+            if (!TryTakeSingleInstance())
+            {
+                Logger.Warn("Could not obtain single-instance lock after cleaning leftover processes — exiting");
+                MessageBox.Show(
+                    "Desktop Switcher could not start cleanly.\n\n" +
+                    "Another copy may still be running or locked.\n" +
+                    "End DesktopSwitcher.exe in Task Manager and try again.\n\n" +
+                    "Log file:\n" + Logger.LogPath,
+                    "Desktop Switcher",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
 
             ApplicationConfiguration.Initialize();
             Application.EnableVisualStyles();
@@ -43,12 +74,418 @@ namespace DesktopSwitcher
                     "DesktopSwitcher - Error",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Error);
+                ReleaseSingleInstance();
                 return;
             }
 
             Logger.Info("Starting tray application context");
-            Application.Run(new TrayAppContext());
-            Logger.Info("Application.Run returned (app shutting down)");
+            try
+            {
+                Application.Run(new TrayAppContext());
+                Logger.Info("Application.Run returned (app shutting down)");
+            }
+            finally
+            {
+                ReleaseSingleInstance();
+                try { ShutdownRequestEvent?.Dispose(); } catch { }
+                ShutdownRequestEvent = null;
+            }
+        }
+
+        /// <summary>
+        /// Ensure we are the only running copy. Asks the previous instance to dispose tray icons
+        /// and exit; hard-kills only if it does not leave; refreshes the shell tray for ghost icons.
+        /// </summary>
+        private static bool TryTakeSingleInstance()
+        {
+            try
+            {
+                EnsureShutdownEvent();
+                // Clear any stale signal so we do not shut ourselves down right after start.
+                try { ShutdownRequestEvent?.Reset(); } catch { }
+
+                ReplaceOtherInstances();
+
+                for (int attempt = 0; attempt < 6; attempt++)
+                {
+                    if (TryAcquireMutex())
+                    {
+                        // Ready for the next re-launch to signal us.
+                        try { ShutdownRequestEvent?.Reset(); } catch { }
+                        return true;
+                    }
+
+                    if (attempt == 0 || attempt == 2 || attempt == 4)
+                        ReplaceOtherInstances();
+
+                    Thread.Sleep(250);
+                }
+
+                return false;
+            }
+            catch (Exception ex)
+            {
+                // Prefer running if the mutex cannot be created.
+                Logger.Warn("Single-instance mutex failed (continuing anyway): " + ex.Message);
+                return true;
+            }
+        }
+
+        private static void EnsureShutdownEvent()
+        {
+            if (ShutdownRequestEvent != null)
+                return;
+            try
+            {
+                ShutdownRequestEvent = new EventWaitHandle(
+                    initialState: false,
+                    mode: EventResetMode.ManualReset,
+                    name: ShutdownEventName);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("Could not create shutdown event: " + ex.Message);
+                ShutdownRequestEvent = null;
+            }
+        }
+
+        private static bool TryAcquireMutex()
+        {
+            try
+            {
+                _singleInstanceMutex?.Dispose();
+            }
+            catch { /* ignore */ }
+            _singleInstanceMutex = null;
+
+            try
+            {
+                var mutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+                if (createdNew)
+                {
+                    _singleInstanceMutex = mutex;
+                    return true;
+                }
+
+                // Another process still owns it.
+                try { mutex.Dispose(); } catch { }
+                return false;
+            }
+            catch (AbandonedMutexException)
+            {
+                // Previous owner died without releasing — we now own it.
+                try
+                {
+                    _singleInstanceMutex = new Mutex(initiallyOwned: true, SingleInstanceMutexName, out bool createdNew);
+                    if (!createdNew)
+                    {
+                        try
+                        {
+                            if (_singleInstanceMutex.WaitOne(0))
+                                return true;
+                        }
+                        catch (AbandonedMutexException)
+                        {
+                            return true;
+                        }
+                        return false;
+                    }
+                    return true;
+                }
+                catch (AbandonedMutexException)
+                {
+                    return true;
+                }
+            }
+        }
+
+        /// <summary>
+        /// 1) Signal running instance to hide/dispose NotifyIcons and exit.
+        /// 2) Wait for it to leave.
+        /// 3) Hard-kill stragglers.
+        /// 4) Nudge the notification area so ghost icons from Kill disappear.
+        /// </summary>
+        private static void ReplaceOtherInstances()
+        {
+            var others = GetOtherDesktopSwitcherProcesses();
+            if (others.Count == 0)
+                return;
+
+            Logger.Info("Found " + others.Count + " other DesktopSwitcher process(es); requesting graceful exit (tray cleanup)");
+
+            // Ask living instances to dispose tray icons on the UI thread, then Application.Exit.
+            SignalGracefulShutdown();
+
+            if (WaitForProcessesExit(others, GracefulExitWaitMs))
+            {
+                Logger.Info("Previous instance(s) exited after graceful shutdown request");
+                DisposeProcessList(others);
+                // Shell usually removes icons on clean Dispose; still refresh in case of lag.
+                RefreshNotificationArea();
+                return;
+            }
+
+            Logger.Warn("Previous instance did not exit in time — forcing kill (may leave ghost tray icons briefly)");
+            foreach (Process p in others)
+            {
+                try
+                {
+                    if (p.HasExited)
+                        continue;
+                    Logger.Warn($"Killing leftover DesktopSwitcher PID={p.Id}");
+                    p.Kill(entireProcessTree: true);
+                    if (!p.WaitForExit(KillWaitMs))
+                        Logger.Warn($"PID={p.Id} did not exit within {KillWaitMs}ms after Kill");
+                    else
+                        Logger.Info($"Killed leftover process PID={p.Id}");
+                }
+                catch (Exception ex)
+                {
+                    Logger.Warn($"Could not kill DesktopSwitcher PID={p.Id}: " + ex.Message);
+                }
+            }
+
+            DisposeProcessList(others);
+            // Ghost icons (process died without NIM_DELETE) — sweep the tray with synthetic mouse moves.
+            RefreshNotificationArea();
+        }
+
+        private static void SignalGracefulShutdown()
+        {
+            try
+            {
+                EnsureShutdownEvent();
+                if (ShutdownRequestEvent != null)
+                {
+                    ShutdownRequestEvent.Set();
+                    Logger.Info("Signaled graceful shutdown event for other instance(s)");
+                    return;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("Signal graceful shutdown failed: " + ex.Message);
+            }
+
+            // Fallback: open by name if our handle is missing
+            try
+            {
+                using var ev = EventWaitHandle.OpenExisting(ShutdownEventName);
+                ev.Set();
+                Logger.Info("Signaled graceful shutdown via OpenExisting");
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                Logger.Info("No shutdown event listener (old build or already gone)");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("OpenExisting shutdown signal failed: " + ex.Message);
+            }
+        }
+
+        private static List<Process> GetOtherDesktopSwitcherProcesses()
+        {
+            var list = new List<Process>();
+            int selfPid = Process.GetCurrentProcess().Id;
+            string? selfPath = null;
+            try { selfPath = Process.GetCurrentProcess().MainModule?.FileName; } catch { /* ignore */ }
+
+            Process[] all;
+            try
+            {
+                all = Process.GetProcessesByName("DesktopSwitcher");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("Could not enumerate DesktopSwitcher processes: " + ex.Message);
+                return list;
+            }
+
+            foreach (Process p in all)
+            {
+                try
+                {
+                    if (p.Id == selfPid)
+                    {
+                        p.Dispose();
+                        continue;
+                    }
+
+                    try
+                    {
+                        string? otherPath = p.MainModule?.FileName;
+                        if (selfPath != null && otherPath != null &&
+                            !string.Equals(selfPath, otherPath, StringComparison.OrdinalIgnoreCase))
+                        {
+                            Logger.Info($"Skipping PID={p.Id} (different path: {otherPath})");
+                            p.Dispose();
+                            continue;
+                        }
+                    }
+                    catch
+                    {
+                        // MainModule can throw; keep process for kill-by-name.
+                    }
+
+                    list.Add(p);
+                }
+                catch
+                {
+                    try { p.Dispose(); } catch { }
+                }
+            }
+
+            return list;
+        }
+
+        private static bool WaitForProcessesExit(List<Process> processes, int timeoutMs)
+        {
+            if (processes.Count == 0)
+                return true;
+
+            var sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                bool anyAlive = false;
+                foreach (Process p in processes)
+                {
+                    try
+                    {
+                        if (!p.HasExited)
+                        {
+                            anyAlive = true;
+                            break;
+                        }
+                    }
+                    catch
+                    {
+                        // Treat as gone
+                    }
+                }
+                if (!anyAlive)
+                    return true;
+                Thread.Sleep(100);
+            }
+            return false;
+        }
+
+        private static void DisposeProcessList(List<Process> processes)
+        {
+            foreach (Process p in processes)
+            {
+                try { p.Dispose(); } catch { }
+            }
+            processes.Clear();
+        }
+
+        /// <summary>
+        /// Windows leaves tray icons for killed processes until the pointer moves over them.
+        /// Walk the notification area with WM_MOUSEMOVE so ghost icons disappear after a forced kill.
+        /// </summary>
+        private static void RefreshNotificationArea()
+        {
+            try
+            {
+                Logger.Info("Refreshing notification area (clear ghost tray icons)");
+                IntPtr taskbar = FindWindow("Shell_TrayWnd", null);
+                if (taskbar == IntPtr.Zero)
+                    return;
+
+                // Overflow chevron area (Windows 10+)
+                IntPtr notify = FindWindowEx(taskbar, IntPtr.Zero, "TrayNotifyWnd", null);
+                if (notify != IntPtr.Zero)
+                    SweepWindowWithMouseMove(notify);
+
+                // Toolbars that host icons (classic / expanded tray)
+                SweepToolbarIcons(taskbar);
+
+                // Overflow window (hidden icons popup) — class varies; best-effort
+                IntPtr overflow = FindWindow("NotifyIconOverflowWindow", null);
+                if (overflow != IntPtr.Zero)
+                {
+                    SweepWindowWithMouseMove(overflow);
+                    SweepToolbarIcons(overflow);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("RefreshNotificationArea failed: " + ex.Message);
+            }
+        }
+
+        private static void SweepToolbarIcons(IntPtr parent)
+        {
+            // Recurse children looking for ToolbarWindow32 (where notify icons live)
+            IntPtr child = IntPtr.Zero;
+            while (true)
+            {
+                child = FindWindowEx(parent, child, null, null);
+                if (child == IntPtr.Zero)
+                    break;
+
+                var cls = new System.Text.StringBuilder(256);
+                GetClassName(child, cls, cls.Capacity);
+                string name = cls.ToString();
+                if (name is "ToolbarWindow32" or "SysPager" or "TrayNotifyWnd" or "NotifyIconOverflowWindow")
+                    SweepWindowWithMouseMove(child);
+
+                SweepToolbarIcons(child);
+            }
+        }
+
+        private static void SweepWindowWithMouseMove(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero)
+                return;
+            if (!GetClientRect(hwnd, out RECT rect))
+                return;
+
+            const uint WM_MOUSEMOVE = 0x0200;
+            // Step across the client area so the shell discards icons whose host process is gone.
+            for (int y = 0; y <= Math.Max(rect.Bottom, 16); y += 8)
+            {
+                for (int x = 0; x <= Math.Max(rect.Right, 16); x += 8)
+                {
+                    int lParam = (y << 16) | (x & 0xFFFF);
+                    SendMessage(hwnd, WM_MOUSEMOVE, IntPtr.Zero, (IntPtr)lParam);
+                }
+            }
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindowEx(IntPtr hwndParent, IntPtr hwndChildAfter, string? lpszClass, string? lpszWindow);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetClientRect(IntPtr hWnd, out RECT lpRect);
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr SendMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder lpClassName, int nMaxCount);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        private static void ReleaseSingleInstance()
+        {
+            try
+            {
+                if (_singleInstanceMutex != null)
+                {
+                    try { _singleInstanceMutex.ReleaseMutex(); } catch { }
+                    _singleInstanceMutex.Dispose();
+                    _singleInstanceMutex = null;
+                }
+            }
+            catch { /* ignore */ }
         }
 
         private static void HandleGlobalException(Exception? ex)
@@ -68,6 +505,7 @@ namespace DesktopSwitcher
         private Guid _lastCurrentId = Guid.Empty;
         private int _pollTickCount;
         private int _consecutivePollErrors;
+        private int _consecutiveComFailures;
 
         // Easy to tweak icon appearance
         // For maximum testing size, use very large values (e.g. 64 + 36f)
@@ -76,6 +514,9 @@ namespace DesktopSwitcher
 
         // Heartbeat to the log every N polls so you can see if the UI timer is still running.
         private const int HeartbeatEveryNPolls = 20; // ~18 seconds at 900ms interval
+
+        // While COM is down, log first failure then every Nth poll (avoid multi-MB log spam).
+        private const int ComFailureLogEveryN = 20;
 
         // NOTE: The space *between* the numbered squares (margin in the tray)
         // is mostly controlled by Windows itself, not by this app.
@@ -121,6 +562,10 @@ namespace DesktopSwitcher
         public TrayAppContext()
         {
             Logger.Info("TrayAppContext constructor");
+
+            // When a second instance starts it signals this event; we dispose tray icons then exit
+            // so Windows does not leave ghost notification icons.
+            StartShutdownListener();
 
             // Shared context menu for all icons
             _contextMenu = new ContextMenuStrip();
@@ -192,8 +637,10 @@ namespace DesktopSwitcher
                 if (heartbeat)
                     Logger.Enter("Poll heartbeat #" + _pollTickCount);
 
-                int count = 0;
-                Guid currentId = Guid.Empty;
+                int? count = null;
+                Guid? currentId = null;
+                Exception? countEx = null;
+                Exception? currentEx = null;
 
                 try
                 {
@@ -203,7 +650,7 @@ namespace DesktopSwitcher
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warn("Desktop.Count failed (transient?): " + ex.Message);
+                    countEx = ex;
                 }
 
                 try
@@ -214,28 +661,81 @@ namespace DesktopSwitcher
                 }
                 catch (Exception ex)
                 {
-                    Logger.Warn("Desktop.Current.Id failed (transient?): " + ex.Message);
+                    currentEx = ex;
                 }
 
-                if (count != _lastCount || currentId != _lastCurrentId)
+                // Both failed: keep last-known state; do not treat as count=0 (that wiped icons in the log).
+                if (count == null && currentId == null)
                 {
-                    Logger.Info($"Change detected: count {_lastCount}->{count}, current {_lastCurrentId}->{currentId}");
+                    LogComPollFailure(countEx ?? currentEx!);
+                    if (heartbeat)
+                    {
+                        Logger.Exit(
+                            "Poll heartbeat #" + _pollTickCount,
+                            "COM down; last count=" + _lastCount + " icons=" + _items.Count);
+                    }
+                    return;
+                }
+
+                // Partial success: fill gaps with last good values for comparison only.
+                int effectiveCount = count ?? (_lastCount >= 0 ? _lastCount : 0);
+                Guid effectiveCurrent = currentId ?? _lastCurrentId;
+
+                if (countEx != null || currentEx != null)
+                {
+                    // One of two calls failed — rate-limited note, still use the good value.
+                    LogComPollFailure(countEx ?? currentEx!);
+                }
+                else if (_consecutiveComFailures > 0)
+                {
+                    Logger.Info(
+                        "Virtual Desktop COM recovered after " + _consecutiveComFailures +
+                        " failed poll(s); count=" + effectiveCount);
+                    _consecutiveComFailures = 0;
+                }
+
+                if ((count != null && count.Value != _lastCount) ||
+                    (currentId != null && currentId.Value != _lastCurrentId))
+                {
+                    Logger.Info(
+                        $"Change detected: count {_lastCount}->{effectiveCount}, current {_lastCurrentId}->{effectiveCurrent}");
                     Logger.Enter("RefreshTrayIcons (from poll)");
                     RefreshTrayIcons();
                     Logger.Exit("RefreshTrayIcons (from poll)", "Icons=" + _items.Count);
                 }
 
                 if (heartbeat)
-                    Logger.Exit("Poll heartbeat #" + _pollTickCount, "count=" + count + " icons=" + _items.Count);
+                    Logger.Exit("Poll heartbeat #" + _pollTickCount, "count=" + effectiveCount + " icons=" + _items.Count);
 
                 _consecutivePollErrors = 0;
             }
             catch (Exception ex)
             {
                 _consecutivePollErrors++;
-                Logger.Warn($"Poll error #{_consecutivePollErrors} (ignored): " + ex.Message);
+                if (_consecutivePollErrors == 1 || (_consecutivePollErrors % ComFailureLogEveryN) == 0)
+                    Logger.Warn($"Poll error #{_consecutivePollErrors} (ignored): " + ex.Message);
                 // Do not show popup for normal polling glitches
             }
+        }
+
+        /// <summary>
+        /// Rate-limited COM poll failure log (1st failure, then every ComFailureLogEveryN polls).
+        /// </summary>
+        private void LogComPollFailure(Exception ex)
+        {
+            _consecutiveComFailures++;
+            bool shouldLog = _consecutiveComFailures == 1 ||
+                             (_consecutiveComFailures % ComFailureLogEveryN) == 0;
+
+            if (!shouldLog)
+                return;
+
+            string hr = ex is System.Runtime.InteropServices.COMException ce
+                ? $" (0x{unchecked((uint)ce.ErrorCode):X8})"
+                : "";
+            Logger.Warn(
+                "Desktop COM poll failed" + hr + " (poll-fail #" + _consecutiveComFailures +
+                "; COM re-init runs automatically on RPC errors): " + ex.Message);
         }
 
         /// <summary>
@@ -608,9 +1108,85 @@ namespace DesktopSwitcher
             return path;
         }
 
-        private void ExitApp()
+        private bool _exiting;
+
+        /// <summary>
+        /// Watch for a re-launch of DesktopSwitcher.exe. The new process Sets a named event;
+        /// we tear down NotifyIcons on the UI thread so the shell removes them before we die.
+        /// </summary>
+        private void StartShutdownListener()
         {
-            Logger.Info("Exit requested");
+            try
+            {
+                if (Program.ShutdownRequestEvent == null)
+                    return;
+
+                var ui = SynchronizationContext.Current;
+                RegisteredWaitHandle? reg = null;
+                reg = ThreadPool.RegisterWaitForSingleObject(
+                    Program.ShutdownRequestEvent,
+                    (state, timedOut) =>
+                    {
+                        try
+                        {
+                            Logger.Info("Graceful shutdown signal received (another instance is starting)");
+                            void exit()
+                            {
+                                try { ExitApp(replacedByNewInstance: true); } catch { /* ignore */ }
+                            }
+
+                            if (ui != null)
+                                ui.Post(_ => exit(), null);
+                            else
+                            {
+                                // Fallback: try to marshal via any live tray icon handle
+                                try
+                                {
+                                    ContextMenuStrip? menu = _items.Count > 0 ? _items[0].Icon?.ContextMenuStrip : null;
+                                    if (menu != null && menu.IsHandleCreated)
+                                        menu.BeginInvoke(exit);
+                                    else
+                                        exit();
+                                }
+                                catch
+                                {
+                                    exit();
+                                }
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            Logger.Warn("Shutdown listener callback failed: " + ex.Message);
+                        }
+                        finally
+                        {
+                            try { reg?.Unregister(null); } catch { }
+                        }
+                    },
+                    state: null,
+                    millisecondsTimeOutInterval: -1,
+                    executeOnlyOnce: true);
+
+                Logger.Info("Shutdown listener registered (re-launch will clear tray icons)");
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn("StartShutdownListener failed: " + ex.Message);
+            }
+        }
+
+        private void ExitApp() => ExitApp(replacedByNewInstance: false);
+
+        private void ExitApp(bool replacedByNewInstance)
+        {
+            if (_exiting)
+                return;
+            _exiting = true;
+
+            Logger.Info(replacedByNewInstance
+                ? "Exit requested (replaced by new instance) — disposing tray icons"
+                : "Exit requested");
+
             try
             {
                 _pollTimer.Stop();
@@ -621,6 +1197,7 @@ namespace DesktopSwitcher
                 Logger.Warn("Timer dispose: " + ex.Message);
             }
 
+            // Visible=false + Dispose issues NIM_DELETE so the shell drops our icons immediately.
             foreach (var (icon, _) in _items)
             {
                 try
@@ -631,6 +1208,14 @@ namespace DesktopSwitcher
                 catch { }
             }
             _items.Clear();
+
+            try { _contextMenu.Dispose(); } catch { }
+
+            // Give the shell a beat to process NIM_DELETE before the process ends.
+            if (replacedByNewInstance)
+            {
+                try { Thread.Sleep(150); } catch { }
+            }
 
             Logger.Info("Exiting Application");
             Application.Exit();
